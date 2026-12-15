@@ -11,6 +11,8 @@ import { AI_BASE, fetchUserId } from "./src/api.mjs"
 import { findBrowser, LOGIN_PAGE, startLoginWindow } from "./src/cdp-login.mjs"
 import { estimateTokens, runTurn } from "./src/chat.mjs"
 import { generateImages } from "./src/images.mjs"
+import { editImageWithFallback } from "./src/imageedit.mjs"
+import { cropWatermarkStrip } from "./src/watermark.mjs"
 import { accountLabel, isExpired, maskPhone, normalizeCredential } from "./src/credential.mjs"
 import { CODES, errorResponse, jsonError, notImplemented, signInRequired } from "./src/errors.mjs"
 import { ICON } from "./src/icon.mjs"
@@ -18,7 +20,7 @@ import { EXPORT_ACTION_ID, exportAccountsMessage, withExportAction } from "./src
 import { PROVIDER, PROVIDER_NAME, fallbackModels, fromAccountConfig } from "./src/models.mjs"
 import { DEFAULT_BUDGET, DEFAULT_HISTORY_BUDGET } from "./src/prompt.mjs"
 import { readTokenBenefit, tokenWindowFromBenefit } from "./src/usage.mjs"
-import { ATTACH, dataUrlToBuffer, imageUrlOf, uploadName, uploadToCloud } from "./src/upload.mjs"
+import { ATTACH, dataUrlToBuffer, downloadUrlOf, imageUrlOf, uploadName, uploadToCloud } from "./src/upload.mjs"
 
 const PROVIDER_SDK = "@ai-sdk/openai-compatible"
 
@@ -39,6 +41,14 @@ function browserWindowUnavailable(instructionsText = BROWSER_MISSING_TEXT) {
 const BROWSER_DISABLED_TEXT = "浏览器登录被环境变量 MCLOUD_DISABLE_CDP 关掉了。删掉这个环境变量再试。"
 
 const MAX_ATTACHMENTS = 8
+
+const DEFAULT_IMAGE_PROMPT =
+  "把这张图重绘成干净清晰的视频封面插画，保留人物姿势、构图和主要配色，画面完整，不要文字、水印和边框"
+const DEFAULT_EDIT_PREFIX = "编辑这张图片："
+const DEFAULT_FORCED_PREFIX = "直接编辑这张图片并输出图片，不要解释："
+const DEFAULT_CROP_RATIO = 0.07
+const HIGHEST_REQUESTED_IMAGES = 4
+const IMAGE_LIKE_PROMPT = /图|照片|画面|参考|封面|这张|头像|海报/
 
 const DEFAULT_MAX_CONCURRENCY = 20
 const HIGHEST_MAX_CONCURRENCY = 20
@@ -200,7 +210,91 @@ function attachmentFailure(attachmentError) {
   )
 }
 
+function contentTypeOf(reqInput, init) {
+  const headers = init?.headers || (reqInput instanceof Request ? reqInput.headers : undefined)
+  if (!headers) return ""
+  if (typeof headers.get === "function") return String(headers.get("content-type") || "")
+  if (Array.isArray(headers)) {
+    const foundHeader = headers.find((headerPair) => String(headerPair?.[0]).toLowerCase() === "content-type")
+    return foundHeader ? String(foundHeader[1] || "") : ""
+  }
+  return String(headers["content-type"] || headers["Content-Type"] || "")
+}
+
+function bodyBytesOf(body) {
+  if (!body) return null
+  if (body instanceof Uint8Array) return body
+  if (body instanceof ArrayBuffer) return new Uint8Array(body)
+  if (typeof body === "string") return new TextEncoder().encode(body)
+  return null
+}
+
+async function formOf({ reqInput, init, contentType }) {
+  if (reqInput instanceof Request) {
+    try {
+      return await reqInput.clone().formData()
+    } catch {
+      return null
+    }
+  }
+  if (init?.body instanceof FormData) return init.body
+  const bodyBytes = bodyBytesOf(init?.body)
+  if (!bodyBytes) return null
+  try {
+    return await new Response(bodyBytes, { headers: { "content-type": contentType } }).formData()
+  } catch {
+    return null
+  }
+}
+
+function formImagesOf(form) {
+  const sources = []
+  for (const fieldName of ["image", "image[]", "images", "images[]"]) {
+    for (const fieldValue of form.getAll(fieldName)) {
+      if (fieldValue && typeof fieldValue.arrayBuffer === "function" && Number(fieldValue.size) > 0) sources.push(fieldValue)
+    }
+  }
+  return sources
+}
+
+async function imageInputOf(source, fetchImpl = fetch) {
+  if (!source) return null
+  if (typeof source === "string") {
+    const dataUrlFile = dataUrlToBuffer(source)
+    if (dataUrlFile) return { buffer: dataUrlFile.buffer, mime: dataUrlFile.mime, name: uploadName(dataUrlFile.buffer, "") }
+    if (/^https?:\/\//i.test(source)) {
+      const remoteResponse = await fetchImpl(source)
+      if (!remoteResponse.ok) throw new Error(`参考图下载失败：HTTP ${remoteResponse.status}`)
+      const remoteBuffer = Buffer.from(await remoteResponse.arrayBuffer())
+      if (!remoteBuffer.length) return null
+      return { buffer: remoteBuffer, mime: remoteResponse.headers.get("content-type") || "image/jpeg", name: uploadName(remoteBuffer, "") }
+    }
+    return null
+  }
+  if (typeof source.arrayBuffer === "function") {
+    const sourceBuffer = Buffer.from(await source.arrayBuffer())
+    if (!sourceBuffer.length) return null
+    const sourceName = typeof source.name === "string" ? source.name : ""
+    return { buffer: sourceBuffer, mime: source.type || "image/jpeg", name: uploadName(sourceBuffer, sourceName) }
+  }
+  return null
+}
+
+function editDialogueFor(prompt, prefix) {
+  const trimmedPrompt = String(prompt || "").trim()
+  if (IMAGE_LIKE_PROMPT.test(trimmedPrompt)) return trimmedPrompt
+  return `${prefix}${trimmedPrompt}`
+}
+
 export const LingxiPlugin = async (_input = {}, options = {}) => {
+  const imageSettings = {
+    imagePrompt: String(options.imagePrompt || DEFAULT_IMAGE_PROMPT),
+    editPrefix: String(options.editPrefix || DEFAULT_EDIT_PREFIX),
+    forcedPrefix: String(options.forcedPrefix || DEFAULT_FORCED_PREFIX),
+    watermarkCrop: options.watermarkCrop !== false,
+    watermarkCropRatio: Number(options.watermarkCropRatio) > 0 ? Number(options.watermarkCropRatio) : DEFAULT_CROP_RATIO,
+  }
+
   return {
     async config(providerConfig) {
       providerConfig.provider ??= {}
@@ -322,7 +416,7 @@ export const LingxiPlugin = async (_input = {}, options = {}) => {
               } catch {
                 return jsonError(400, "请求体不是合法 JSON", CODES.invalidRequest)
               }
-              const prompt = String(imageBody.prompt || "").trim()
+              const prompt = String(imageBody.prompt || "").trim() || imageSettings.imagePrompt
               if (!prompt) return jsonError(400, "images/generations 需要非空的 prompt", CODES.invalidRequest)
               const requestedImageCount = Math.max(1, Math.min(4, Number(imageBody.n) || 1))
               try {
@@ -340,6 +434,97 @@ export const LingxiPlugin = async (_input = {}, options = {}) => {
                     revised_prompt: prompt,
                   })),
                 })
+              } catch (errorObject) {
+                return errorResponse(errorObject)
+              }
+            }
+
+            if (/\/images\/edits$/.test(pathname)) {
+              if (init?.method && String(init.method).toUpperCase() !== "POST") {
+                return jsonError(405, "图片编辑只支持 POST", CODES.invalidRequest)
+              }
+              const requestContentType = contentTypeOf(reqInput, init)
+              const isFormRequest =
+                /multipart\/form-data|application\/x-www-form-urlencoded/i.test(requestContentType) ||
+                init?.body instanceof FormData
+              let promptText = ""
+              let requestedCount = 1
+              let responseFormat = ""
+              let editSessionId = ""
+              let imageSources = []
+              if (isFormRequest) {
+                const editForm = await formOf({ reqInput, init, contentType: requestContentType })
+                if (!editForm) return jsonError(400, "读不出图片编辑表单", CODES.invalidRequest)
+                promptText = String(editForm.get("prompt") || "")
+                requestedCount = Number(editForm.get("n")) || 1
+                responseFormat = String(editForm.get("response_format") || "")
+                editSessionId = String(editForm.get("session_id") || "")
+                imageSources = formImagesOf(editForm)
+              } else {
+                let editBodyText = init?.body
+                if (editBodyText == null && reqInput instanceof Request) editBodyText = await reqInput.text()
+                if (editBodyText instanceof Uint8Array) editBodyText = new TextDecoder().decode(editBodyText)
+                let editBody = {}
+                try {
+                  editBody = typeof editBodyText === "string" && editBodyText.trim() ? JSON.parse(editBodyText) : {}
+                } catch {
+                  return jsonError(400, "请求体不是合法 JSON", CODES.invalidRequest)
+                }
+                promptText = String(editBody.prompt || "")
+                requestedCount = Number(editBody.n) || 1
+                responseFormat = String(editBody.response_format || "")
+                editSessionId = String(editBody.session_id || "")
+                imageSources = [editBody.image, editBody.images].flat().filter(Boolean)
+              }
+              const editPrompt = String(promptText || "").trim() || imageSettings.imagePrompt
+              const referenceImage = await imageInputOf(imageSources[0])
+              if (!referenceImage) return jsonError(400, "images/edits 需要一张参考图", CODES.invalidRequest)
+              const wantedImages = Math.max(1, Math.min(HIGHEST_REQUESTED_IMAGES, requestedCount))
+              try {
+                const userId = await ensureUserId({ authorization: credential.authorization })
+                const uploadedReference = await uploadToCloud({
+                  authorization: credential.authorization,
+                  buffer: referenceImage.buffer,
+                  mime: referenceImage.mime,
+                  name: referenceImage.name,
+                })
+                const edited = await editImageWithFallback({
+                  authorization: credential.authorization,
+                  userId,
+                  prompt: editDialogueFor(editPrompt, imageSettings.editPrefix),
+                  forcedPrefix: imageSettings.forcedPrefix,
+                  attachment: {
+                    attachmentTypeList: [ATTACH.image],
+                    fileList: [{ fileId: uploadedReference.fileId, name: uploadedReference.name }],
+                  },
+                  sessionId: editSessionId,
+                })
+                const imageResults = []
+                for (const editedImage of edited.data.slice(0, wantedImages)) {
+                  if (responseFormat !== "b64_json" && !imageSettings.watermarkCrop) {
+                    imageResults.push({ url: editedImage.url, revised_prompt: editPrompt })
+                    continue
+                  }
+                  const originalBytes = Buffer.from(await (await fetch(editedImage.url)).arrayBuffer())
+                  const finalBytes = imageSettings.watermarkCrop
+                    ? await cropWatermarkStrip({ buffer: originalBytes, ratio: imageSettings.watermarkCropRatio })
+                    : originalBytes
+                  if (responseFormat === "b64_json") {
+                    imageResults.push({ b64_json: finalBytes.toString("base64"), revised_prompt: editPrompt })
+                    continue
+                  }
+                  const reuploadedImage = await uploadToCloud({
+                    authorization: credential.authorization,
+                    buffer: finalBytes,
+                    name: uploadName(finalBytes, "cover.jpg"),
+                    mime: "image/jpeg",
+                  })
+                  imageResults.push({
+                    url: await downloadUrlOf({ authorization: credential.authorization, fileId: reuploadedImage.fileId }),
+                    revised_prompt: editPrompt,
+                  })
+                }
+                return Response.json({ created: edited.created, data: imageResults })
               } catch (errorObject) {
                 return errorResponse(errorObject)
               }

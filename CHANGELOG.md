@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 0.1.23 — 2026-12-15
+
+新增图片编辑（图生图）与水印裁剪。
+
+- `index.mjs` 增加 `/v1/images/edits`：收 multipart 或 JSON，参考图先传云盘拿 `fileId`，再挂 `attachment` 调对话接口。实测命令 `002` 加附件会被上游当成识图，只回文字；不传 command 时上游选 `037`（`instruction` + `image`）才出图，所以编辑路径不发 command。
+- 新增 `src/imageedit.mjs`：解析 `037` 的 `fileList`；没有图时按 `no_image_returned` 报 502，并可用 `forcedPrefix` 重试一次（实测 prompt 里出现「封面」会被判成咨询，重试可救回）。
+- 新增 `src/watermark.mjs`：`037` 出图右下角固定有「AI生成」，按图片高度比例裁底部（默认 0.07）再拉伸回原尺寸。
+- 裁过的图重新传云盘，用 `/hcy/file/getDownloadUrl` 换新链接（有效期 900 秒）；原链接 86400 秒但带水印。客户端要 `b64_json` 时直接给 base64。
+- 插件选项：`watermarkCrop`、`watermarkCropRatio`、`imagePrompt`、`editPrefix`、`forcedPrefix`。
+- 生成接口在 prompt 为空时改用 `imagePrompt`，不再直接 400。
+- 依赖新增 `sharp`。
+- 验证：`node --test` 162 项全绿；`node tools/check.mjs` 全部通过；真机走 magpie 网关 `POST /v1/images/edits` 返回 200 且成图无水印。
+
 ## 0.1.22 — 2026-12-12
 
 额度判定补上「已用尽 / 无可用额度」两态（`src/usage.mjs` 的 `tokenWindowFromBenefit`）。

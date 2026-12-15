@@ -123,6 +123,20 @@ export async function uploadToCloud({
   return uploadResult
 }
 
+export async function downloadUrlOf({ authorization, fileId, fetchImpl = fetch, signal } = {}) {
+  if (!fileId) throw new Error("没有 fileId，取不到下载链接")
+  const downloadResponse = await postJson(`${personalBase()}/hcy/file/getDownloadUrl`, {
+    authorization,
+    version: "v1",
+    fetchImpl,
+    signal,
+    body: { fileId },
+  })
+  const downloadUrl = String(downloadResponse?.data?.url || "")
+  if (!downloadUrl) throw new Error("云盘没有返回下载链接")
+  return downloadUrl
+}
+
 export function dataUrlToBuffer(url) {
   const urlText = String(url || "")
   const dataUrlMatch = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(urlText)

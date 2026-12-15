@@ -28,7 +28,10 @@ Provider plugin for the China Mobile Cloud Disk AI named Lingxi. Read [docs/prot
 | `src/usage.mjs` | Read the token quota and format large numbers |
 | `src/credential.mjs` | Normalise a pasted token into one Basic value |
 | `src/errors.mjs` | Map failures to a status, a code, and a message |
-| `src/upload.mjs` | Send images and documents to the user cloud disk |
+| `src/upload.mjs` | Send images and documents to the user cloud disk. Read a download link back. |
+| `src/images.mjs` | Generate one image with command `002`. |
+| `src/imageedit.mjs` | Edit one image with a reference file. Send no command so upstream picks `037`. Retry once with a forced prefix when it answers with text only. |
+| `src/watermark.mjs` | Crop the bottom strip, then stretch back to the source size. |
 | `src/cdp-login.mjs` | Open a login window and read the state through CDP |
 | `src/icon.mjs` | Hold the plugin icon |
 | `tests/helpers/` | Fake upstream |

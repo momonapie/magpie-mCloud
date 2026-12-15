@@ -7,6 +7,9 @@
 - **浏览器登录**：插件打开云盘登录页，你扫码或输入短信验证码登录。插件不保存密码。
 - **模型跟随账号**：登录后从 `agent/list` 读取本号模型、上下文与倍率（`maxInputLength` / `tokenRatio`），`config/get` 补充图片与视频模型。`tokenRatio` 优先；当前个人账号它为 `null`，此时使用旧逆向表里的静态倍率。下拉里含 Qwen、DeepSeek、GLM、豆包、Kimi、九天，以及 Seedream / Wan 图片模型和 Seedance / HappyHorse / Wan 视频模型。
 - **图片生成**：图片模型走 `/v1/images/generations`；视频模型只展示，不走聊天接口。
+- **图片编辑（图生图）**：`/v1/images/edits` 收一张参考图，重绘时保留构图与人物。参考图先传进你的云盘，再以 `fileId` 挂给上游；上游用 `037` 指令出图。
+- **水印裁剪**：上游 `037` 出图右下角固定盖「AI生成」。默认按图片高度裁掉底部 7%，再拉伸回原尺寸，换新链接返回；可关。
+- **可调 prompt**：客户端没给 prompt 时用插件内置的封面 prompt，可用插件选项改写。
 - **深度思考与联网搜索**：默认都开，不用配置。模型不支持思考时自动关掉。
 - **工具调用**：模型可以调用客户端提供的工具，插件把动作转换成标准 `tool_calls`。
 - **图片与文档**：可发截图、图片、PDF、Word 提问。
@@ -21,6 +24,26 @@ magpie plugin add github:baijiu666/magpie-mCloud
 ## 使用
 
 在 provider 列表里选择「移动云盘灵犀」，添加账号，用浏览器登录一次，然后直接对话。
+
+### 插件选项
+
+```bash
+magpie plugin options magpie-mCloud '{
+  "watermarkCrop": true,
+  "watermarkCropRatio": 0.07,
+  "imagePrompt": "把这张图重绘成干净清晰的视频封面插画，保留人物姿势、构图和主要配色，画面完整，不要文字、水印和边框"
+}'
+```
+
+| 选项 | 默认值 | 作用 |
+|---|---|---|
+| `watermarkCrop` | `true` | `/v1/images/edits` 出图后裁掉「AI生成」水印 |
+| `watermarkCropRatio` | `0.07` | 按图片高度的比例裁底部，裁完拉伸回原尺寸 |
+| `imagePrompt` | 内置封面 prompt | 客户端没传 prompt 时用它 |
+| `editPrefix` | `编辑这张图片：` | prompt 里没有图片指代时补的前缀 |
+| `forcedPrefix` | `直接编辑这张图片并输出图片，不要解释：` | 上游误判成普通问答、没出图时的重试前缀 |
+
+`/v1/images/edits` 兼容 multipart 与 JSON（`image` 可为 data URL 或 http 链接）。返回 `{created, data:[{url}]}`；客户端要 `b64_json` 时返回 base64。裁过水印的图会重新传回你的云盘，链接有效期 15 分钟。
 
 登录需要 magpie 所在的这台机器安装 Chromium 内核浏览器。窗口开在这台机器上，不开在你看面板的那台电脑上。Windows、macOS、Linux 都支持。
 

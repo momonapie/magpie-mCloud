@@ -13,6 +13,7 @@ export const CODES = Object.freeze({
   upstreamUnavailable: "upstream_unavailable",
   upstreamTimeout: "upstream_timeout",
   notImplemented: "not_implemented",
+  noImageReturned: "no_image_returned",
   internalError: "internal_error",
 })
 
