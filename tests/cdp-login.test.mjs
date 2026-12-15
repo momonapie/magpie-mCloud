@@ -100,26 +100,26 @@ test("登录窗口：浏览器进程启动失败时删除临时 profile 并保�
 })
 
 test("页面探测：JSON 字符串里的 auth 出候选，手机号带分隔符也认", () => {
-  const state = JSON.stringify({ auth: { token: "t".repeat(40), accountPhone: "178 1234 4697" } })
+  const state = JSON.stringify({ auth: { token: "t".repeat(40), accountPhone: "138 0000 0000" } })
   const candidateList = credentialCandidatesFromPageProbe(state)
   assert.equal(candidateList.length, 1)
-  assert.equal(candidateList[0].phone, "17812344697")
+  assert.equal(candidateList[0].phone, "13800000000")
   const decodedAuthorization = Buffer.from(candidateList[0].authorization.slice(6), "base64").toString("utf8")
-  assert.equal(decodedAuthorization, `mobile:17812344697:${"t".repeat(40)}`)
+  assert.equal(decodedAuthorization, `mobile:13800000000:${"t".repeat(40)}`)
 })
 
 test("页面探测：没登录（空 token / 手机号不合法）→ 无候选", () => {
-  assert.deepEqual(credentialCandidatesFromPageProbe({ auth: { token: "", accountPhone: "17812344697" } }), [])
+  assert.deepEqual(credentialCandidatesFromPageProbe({ auth: { token: "", accountPhone: "13800000000" } }), [])
   assert.deepEqual(credentialCandidatesFromPageProbe({ auth: { token: "y".repeat(40), accountPhone: "12345" } }), [])
 })
 
 test("页面探测：auth 里的 phone / mobile 字段也认", () => {
   for (const phoneKey of ["phone", "mobile"]) {
     const candidateList = credentialCandidatesFromPageProbe({
-      auth: { token: "z".repeat(40), [phoneKey]: "17812344697" },
+      auth: { token: "z".repeat(40), [phoneKey]: "13800000000" },
     })
     assert.equal(candidateList.length, 1)
-    assert.equal(candidateList[0].phone, "17812344697")
+    assert.equal(candidateList[0].phone, "13800000000")
   }
 })
 
@@ -250,21 +250,21 @@ test("桌面环境：服务没有 DISPLAY 时借用桌面会话", () => {
 test("页面探测：三路（Vuex / localStorage / cookie）都能出候选", () => {
   const probeToken = "A".repeat(48)
 
-  const vuexCandidates = credentialCandidatesFromPageProbe({ auth: { token: probeToken, accountPhone: "17812344697" } })
+  const vuexCandidates = credentialCandidatesFromPageProbe({ auth: { token: probeToken, accountPhone: "13800000000" } })
   assert.equal(vuexCandidates.length, 1)
-  assert.equal(vuexCandidates[0].phone, "17812344697")
+  assert.equal(vuexCandidates[0].phone, "13800000000")
 
   const localStorageCandidates = credentialCandidatesFromPageProbe({
-    ls: [["login_tokenInfo", JSON.stringify({ token: probeToken, account: "17812344697" })]],
+    ls: [["login_tokenInfo", JSON.stringify({ token: probeToken, account: "13800000000" })]],
   })
   assert.ok(
-    localStorageCandidates.some((candidateEntry) => candidateEntry.phone === "17812344697"),
+    localStorageCandidates.some((candidateEntry) => candidateEntry.phone === "13800000000"),
     "localStorage 里的 JSON 也要能配出来",
   )
 
-  const cookieCandidates = credentialCandidatesFromPageProbe({ cookie: `token=${probeToken}; accountPhone=17812344697; other=1` })
+  const cookieCandidates = credentialCandidatesFromPageProbe({ cookie: `token=${probeToken}; accountPhone=13800000000; other=1` })
   assert.ok(
-    cookieCandidates.some((candidateEntry) => candidateEntry.token === probeToken && candidateEntry.phone === "17812344697"),
+    cookieCandidates.some((candidateEntry) => candidateEntry.token === probeToken && candidateEntry.phone === "13800000000"),
     "cookie 里要能交叉组合",
   )
 })
@@ -273,15 +273,15 @@ test("页面探测：垃圾输入不产生候选", () => {
   assert.deepEqual(credentialCandidatesFromPageProbe(""), [])
   assert.deepEqual(credentialCandidatesFromPageProbe("不是 JSON"), [])
   assert.deepEqual(credentialCandidatesFromPageProbe({}), [])
-  assert.deepEqual(credentialCandidatesFromPageProbe({ auth: { token: "short", accountPhone: "17812344697" } }), [], "token 太短不算")
+  assert.deepEqual(credentialCandidatesFromPageProbe({ auth: { token: "short", accountPhone: "13800000000" } }), [], "token 太短不算")
   assert.deepEqual(credentialCandidatesFromPageProbe({ cookie: "token=abc" }), [], "没有手机号配不出来")
 })
 
 test("页面探测：同一组不重复", () => {
   const probeToken = "B".repeat(40)
   const candidateList = credentialCandidatesFromPageProbe({
-    auth: { token: probeToken, accountPhone: "17812344697" },
-    cookie: `token=${probeToken}; accountPhone=17812344697`,
+    auth: { token: probeToken, accountPhone: "13800000000" },
+    cookie: `token=${probeToken}; accountPhone=13800000000`,
   })
   assert.equal(candidateList.length, 1)
 })

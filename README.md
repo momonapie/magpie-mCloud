@@ -23,11 +23,7 @@
 magpie plugin add github:momonapie/magpie-MCloud
 ```
 
-自己改代码时也可以直接指向本地目录，保存即热重载：
-
-```bash
-magpie plugin add H:\AICache\magpie-mCloud
-```
+改代码调试时，把上一行的 `github:momonapie/magpie-MCloud` 换成你克隆下来的目录即可，保存后热重载。
 
 ## 使用
 
@@ -85,4 +81,4 @@ node tools/check.mjs
 
 ## License
 
-MIT
+[MIT](LICENSE)。本项目基于 [baijiu666/magpie-mCloud](https://github.com/baijiu666/magpie-mCloud)（同样为 MIT）修改，保留上游版权声明。
