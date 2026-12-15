@@ -48,9 +48,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/baijiu666/magpie-mCloud.git"
+    "url": "git+https://github.com/momonapie/magpie-mCloud.git"
   },
   "dependencies": {
     "sharp": "^0.35.6"
-  }
+  },
+  "homepage": "https://github.com/momonapie/magpie-mCloud#readme"
 }

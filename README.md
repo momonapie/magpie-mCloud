@@ -2,6 +2,8 @@
 
 把中国移动云盘「灵犀」AI 接进 magpie。
 
+本仓库是 [baijiu666/magpie-mCloud](https://github.com/baijiu666/magpie-mCloud) 的 fork，从上游 `0.1.22` 分出来，加了图生图、水印裁剪和可调 prompt，见下面的 [Fork 说明](#fork-说明)。
+
 ## 功能
 
 - **浏览器登录**：插件打开云盘登录页，你扫码或输入短信验证码登录。插件不保存密码。
@@ -18,7 +20,13 @@
 ## 安装
 
 ```bash
-magpie plugin add github:baijiu666/magpie-mCloud
+magpie plugin add github:momonapie/magpie-MCloud
+```
+
+自己改代码时也可以直接指向本地目录，保存即热重载：
+
+```bash
+magpie plugin add H:\AICache\magpie-mCloud
 ```
 
 ## 使用
@@ -61,6 +69,19 @@ magpie plugin options magpie-mCloud '{
 node --test
 node tools/check.mjs
 ```
+
+## Fork 说明
+
+- **来源**：[baijiu666/magpie-mCloud](https://github.com/baijiu666/magpie-mCloud)，fork 起点 `0.1.22`（commit `6c4522a`）。
+- **本 fork 的版本**：`0.1.23`，维护者 [momonapie](https://github.com/momonapie)。
+
+相对上游的改动：
+
+1. **图生图 `/v1/images/edits`**。参考图先传云盘换 `fileId`，再挂 `attachment` 调对话接口。实测发 `command:"002"` 时上游会走识图、只回文字；不传 command 时上游选 `037`（`instruction` + `image`）才出图，所以编辑路径不发 command。上游误判成普通问答时，自动加前缀重试一次。
+2. **水印裁剪**。`037` 出图右下角固定盖「AI生成」，按图片高度比例裁掉底部（默认 `0.07`）再拉伸回原尺寸；裁完重新上传云盘，用 `/hcy/file/getDownloadUrl` 换新链接返回。开关与比例可配。
+3. **内置可调 prompt**。客户端没传 prompt 时用 `imagePrompt`，生成接口不再直接返回 400。
+4. **依赖新增 `sharp`**，用于裁剪与转码。
+5. 新增 `tests/edits.test.mjs`、`tests/watermark.test.mjs`；错误码词表补 `no_image_returned`。
 
 ## License
 
